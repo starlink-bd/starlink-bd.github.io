@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Panel - Visitor Locations</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 20px; background: #f4f6f9; color: #222; }
+  .container { max-width: 1100px; margin: 0 auto; background: #fff; padding: 20px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+  .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 1.4rem; margin: 0; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font: inherit; padding: 8px 14px; border: none; border-radius: 8px; cursor: pointer; font-weight: 500; }
+  .btn-refresh { background: #2563eb; color: #fff; }
+  .btn-clear { background: #dc2626; color: #fff; }
+  .btn-map { display: inline-block; background: #16a34a; color: #fff; padding: 5px 10px; border-radius: 6px; text-decoration: none; font-size: 0.85rem; white-space: nowrap; }
+  .btn-map:hover { background: #15803d; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid #e5e7eb; text-align: left; vertical-align: middle; }
+  th { background: #f9fafb; font-weight: 600; white-space: nowrap; }
+  .status { margin-bottom: 12px; font-size: 0.9rem; color: #555; }
+  .badge { padding: 3px 8px; border-radius: 99px; font-size: 0.78rem; font-weight: 600; }
+  .badge-gps { background: #dcfce7; color: #166534; }
+  .badge-ip { background: #e0f2fe; color: #075985; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header">
+    <h1>Visitor Location Admin Panel</h1>
+    <div class="actions">
+      <button class="btn-refresh" onclick="loadData()">রিফ্রেশ করুন</button>
+      <button class="btn-clear" onclick="clearSheet()">সব ডেটা ক্লিয়ার করুন</button>
+    </div>
+  </div>
+
+  <div id="status" class="status">ডেটা লোড হচ্ছে...</div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>সময়</th>
+          <th>ধরন</th>
+          <th>IP / শহর</th>
+          <th>দেশ / ISP</th>
+          <th>Lat, Lon</th>
+          <th>Google Map</th>
+          <th>ডিভাইস</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const SHEET_URL = 'https://script.google.com/macros/s/AKfycbzKeQm1DP6LZ7YT_1VnXnHK1xFoEmOwI9oGnYWRfGCeYPy8qpQ69lNifYwMSseSv62k1A/exec';
+
+async function loadData() {
+  const status = document.getElementById('status');
+  const tbody = document.getElementById('tbody');
+  status.textContent = 'ডেটা লোড হচ্ছে...';
+  tbody.innerHTML = '';
+
+  try {
+    const res = await fetch(SHEET_URL + '?action=list');
+    const json = await res.json();
+
+    if (json.status !== 'ok') throw new Error('Error loading data');
+
+    if (!json.data.length) {
+      status.textContent = 'শিটে কোনো ডেটা নেই।';
+      return;
+    }
+
+    status.textContent = 'মোট রেকর্ড: ' + json.data.length;
+
+    json.data.forEach(row => {
+      const tr = document.createElement('tr');
+      const timeStr = row.time ? new Date(row.time).toLocaleString('bn-BD') : '-';
+      const isGps = String(row.type).toUpperCase().includes('GPS');
+      const badgeClass = isGps ? 'badge-gps' : 'badge-ip';
+
+      let mapCell = '<span style="color:#999;">নেই</span>';
+      let latLonText = '-';
+      if (row.lat && row.lon) {
+        latLonText = `${row.lat}, ${row.lon}` + (row.accuracy ? ` (${row.accuracy})` : '');
+        const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(row.lat + ',' + row.lon)}`;
+        mapCell = `<a class="btn-map" href="${mapUrl}" target="_blank" rel="noopener">ম্যাপে দেখুন ↗</a>`;
+      }
+
+      tr.innerHTML = `
+        <td>${timeStr}</td>
+        <td><span class="badge ${badgeClass}">${row.type || '-'}</span></td>
+        <td><strong>${row.ip || '-'}</strong><br><small>${row.city || ''}</small></td>
+        <td>${row.country || '-'}<br><small>${row.isp || ''}</small></td>
+        <td><small>${latLonText}</small></td>
+        <td>${mapCell}</td>
+        <td style="max-width:200px; font-size:0.78rem; color:#555; word-break:break-word;">${row.device || '-'}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    status.textContent = 'ডেটা লোড করা যায়নি। Apps Script নতুন ভার্সন হিসেবে Deploy করা আছে কি না চেক করুন।';
+  }
+}
+
+async function clearSheet() {
+  const password = prompt('সব ডেটা মুছে ফেলতে Admin পাসওয়ার্ড দিন:');
+  if (!password) return;
+
+  if (!confirm('আপনি কি নিশ্চিত যে শিটের সব ডেটা মুছে ফেলতে চান? এটি আর ফিরিয়ে আনা যাবে না।')) return;
+
+  const status = document.getElementById('status');
+  status.textContent = 'ডেটা ক্লিয়ার করা হচ্ছে...';
+
+  try {
+    const res = await fetch(`${SHEET_URL}?action=clear&password=${encodeURIComponent(password)}`);
+    const json = await res.json();
+
+    if (json.status === 'ok') {
+      alert(json.message);
+      loadData();
+    } else {
+      alert(json.message || 'ভুল পাসওয়ার্ড বা সমস্যা হয়েছে।');
+      status.textContent = json.message || 'সমস্যা হয়েছে।';
+    }
+  } catch (err) {
+    alert('ক্লিয়ার করা যায়নি। ইন্টারনেট সংযোগ বা Apps Script সেটিংস চেক করুন।');
+  }
+}
+
+loadData();
+</script>
+</body>
+</html>
